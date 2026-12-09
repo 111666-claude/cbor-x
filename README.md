@@ -25,6 +25,20 @@ let data = decode(serializedAsBuffer);
 ```
 This `encode` function will generate standard CBOR without any extensions that should be compatible with any standard CBOR parser/decoder. It will serialize JavaScript objects as CBOR `map`s by default. The `decode` function will deserialize CBOR `map`s as an `Object` with the properties from the map. The cbor-x package runs on any modern JS platform, but does have additional optimizations for NodeJS usage (and will use a node addon for performance boost as an optional dependency).
 
+### Encoding into a caller-owned buffer
+For batch encoding of small objects into a single contiguous `Uint8Array` (avoiding library-managed result buffers and per-record copies out of your own storage), use `encodeInto(value, target, offset?)`. It writes the exact same CBOR bytes as `encode(value)` at `offset` (default `0`) and returns the actual number of bytes written:
+```JavaScript
+import { encodeInto } from 'cbor-x';
+
+const buffer = new Uint8Array(64 * 1024);
+let offset = 0;
+for (const record of records) {
+	offset += encodeInto(record, buffer, offset); // append each CBOR record
+}
+// buffer.subarray(0, offset) now holds every record back-to-back
+```
+The same buffer may be reused across calls (for example `encodeInto(record, buffer, 0)` in a loop). If the remaining capacity (`target.length - offset`) is smaller than the encoded length, a `RangeError` with `code: 'CBOR_ENCODE_BUFFER_TOO_SMALL'` (and `required`/`available`/`offset` properties) is thrown deterministically and the target buffer is not modified, so sentinel/guard bytes are preserved. `Encoder` instances expose the same entry as `encoder.encodeInto(value, target, offset?)`, producing bytes identical to that encoder's `encode`.
+
 ## Deno Usage
 Cbor-x modules are standard ESM modules and can be loaded directly from the [deno.land registry for cbor](https://deno.land/x/cbor) for use in Deno. The standard encode and decode functionality is available on Deno, like other platforms.
 

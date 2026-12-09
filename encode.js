@@ -937,6 +937,13 @@ export class Encoder extends Decoder {
 		targetView = new DataView(target.buffer, target.byteOffset, target.byteLength)
 		position = 0
 	}
+	encodeInto(value, target, offset) {
+		// Encode with this encoder into a caller-owned Uint8Array starting at
+		// `offset` and return the number of bytes written. The output bytes are
+		// identical to this.encode(value); on insufficient capacity a RangeError
+		// is thrown and the target buffer is left completely untouched.
+		return encodeIntoBuffer(this.encode, value, target, offset)
+	}
 	clearSharedData() {
 		if (this.structures)
 			this.structures = []
@@ -1246,6 +1253,22 @@ export function addExtension(extension) {
 }
 let defaultEncoder = new Encoder({ useRecords: false })
 export const encode = defaultEncoder.encode
+/**
+ * Encode `value` as CBOR into the caller-provided `target` Uint8Array (or Node
+ * Buffer) starting at byte `offset` (defaults to 0), and return the actual
+ * number of bytes written.
+ *
+ * The encoded bytes are exactly the bytes returned by {@link encode}: the value
+ * is serialized through the same encoder core, its exact length is checked
+ * against the remaining capacity, and only then are the bytes copied into
+ * `target`. If they do not fit, a deterministic RangeError
+ * (`code: 'CBOR_ENCODE_BUFFER_TOO_SMALL'`) is thrown and no byte of `target`
+ * is modified, so sentinel/guard bytes stay intact. The same buffer may be
+ * reused for consecutive encodings.
+ */
+export function encodeInto(value, target, offset) {
+	return encodeIntoBuffer(encode, value, target, offset)
+}
 export const encodeAsIterable = defaultEncoder.encodeAsIterable
 export const encodeAsAsyncIterable = defaultEncoder.encodeAsAsyncIterable
 export { FLOAT32_OPTIONS } from './decode.js'
@@ -1255,4 +1278,34 @@ export const REUSE_BUFFER_MODE = 512
 export const RESET_BUFFER_MODE = 1024
 export const THROW_ON_ITERABLE = 2048
 
+// Shared implementation for the standalone `encodeInto` export and
+// `Encoder.prototype.encodeInto`. `encodeFn` is the encoder's own `encode`
+// closure so the produced bytes are identical to that encoder's encode().
+function encodeIntoBuffer(encodeFn, value, target, offset) {
+	if (offset === undefined)
+		offset = 0
+	if (offset !== null && typeof offset === 'object')
+		offset = offset.offset
+	if (typeof offset !== 'number' || !Number.isInteger(offset) || offset < 0)
+		throw new RangeError('encodeInto: offset must be a non-negative integer')
+	if (!(target instanceof Uint8Array))
+		throw new TypeError('encodeInto: target must be a Uint8Array (or a Node Buffer)')
+	if (offset > target.length)
+		throw new RangeError(`encodeInto: offset ${offset} is beyond the target buffer length ${target.length}`)
+	const encoded = encodeFn(value)
+	const written = encoded.length
+	const available = target.length - offset
+	if (written > available) {
+		const error = new RangeError(
+			`encodeInto: buffer too small: CBOR encoding is ${written} bytes but only ${available} byte(s) available at offset ${offset}`
+		)
+		error.code = 'CBOR_ENCODE_BUFFER_TOO_SMALL'
+		error.required = written
+		error.available = available
+		error.offset = offset
+		throw error
+	}
+	target.set(encoded, offset)
+	return written
+}
 

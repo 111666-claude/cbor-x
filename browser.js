@@ -1,6 +1,7 @@
 exports.Encoder = require('./encode').Encoder
 exports.Decoder = require('./decode').Decoder
 exports.addExtension = require('./encode').addExtension
+exports.encodeInto = require('./encode').encodeInto
 let encoder = new exports.Encoder({ useRecords: false })
 exports.decode = encoder.decode
 exports.encode = encoder.encode

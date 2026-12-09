@@ -57,8 +57,23 @@ export let isNativeAccelerationEnabled: boolean
 
 export class Encoder extends Decoder {
 	encode(value: any): Buffer
+	/**
+	 * Encode `value` into the caller-provided `target` Uint8Array (or Buffer)
+	 * starting at `offset` and return the number of bytes written. The bytes
+	 * are identical to `encode(value)`; throws a RangeError (code
+	 * 'CBOR_ENCODE_BUFFER_TOO_SMALL') if the remaining capacity is insufficient,
+	 * leaving `target` unchanged.
+	 */
+	encodeInto(value: any, target: Uint8Array | Buffer, offset?: number): number
 }
 export function encode(value: any): Buffer
+/**
+ * Encode `value` as CBOR into `target` starting at `offset` (default 0) and
+ * return the actual number of bytes written. Produces exactly the same bytes
+ * as `encode(value)`; throws RangeError when `offset + encodedLength` exceeds
+ * `target.length` without modifying `target`.
+ */
+export function encodeInto(value: any, target: Uint8Array | Buffer, offset?: number): number
 export function encodeAsIterable(value: any): Iterable<Buffer | Blob | AsyncIterable<Buffer>>
 export function encodeAsAsyncIterable(value: any): AsyncIterable<Buffer>
 
