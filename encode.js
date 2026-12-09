@@ -610,7 +610,10 @@ export class Encoder extends Decoder {
 				}
 				position += 8
 			} else if (type === 'undefined') {
-				target[position++] = 0xf7
+				// with encodeUndefinedAsNil, undefined values that do get written (array elements,
+				// map values, top-level values) are encoded as null; object properties with
+				// undefined values are omitted entirely by writeObject
+				target[position++] = this.encodeUndefinedAsNil ? 0xf6 : 0xf7
 			} else {
 				throw new Error('Unknown type: ' + type)
 			}
@@ -621,6 +624,20 @@ export class Encoder extends Decoder {
 			let keys = Object.keys(object)
 			let vals = Object.values(object)
 			let length = keys.length
+			if (encoder.encodeUndefinedAsNil) {
+				// omit properties with undefined values
+				let definedKeys = []
+				let definedVals = []
+				for (let i = 0; i < length; i++) {
+					if (vals[i] !== undefined) {
+						definedKeys.push(keys[i])
+						definedVals.push(vals[i])
+					}
+				}
+				keys = definedKeys
+				vals = definedVals
+				length = keys.length
+			}
 			if (length < 0x18) {
 				target[position++] = 0xa0 | length
 			} else if (length < 0x100) {
@@ -653,16 +670,23 @@ export class Encoder extends Decoder {
 			let objectOffset = position - start
 			position += 2
 			let size = 0
+			let omitUndefined = encoder.encodeUndefinedAsNil
 			if (encoder.keyMap) {
 				for (let key in object) if (typeof object.hasOwnProperty !== 'function' || object.hasOwnProperty(key)) {
+					let entryValue = object[key]
+					if (omitUndefined && entryValue === undefined)
+						continue
 					encode(encoder.encodeKey(key))
-					encode(object[key])
+					encode(entryValue)
 					size++
 				}
-			} else { 
+			} else {
 				for (let key in object) if (typeof object.hasOwnProperty !== 'function' || object.hasOwnProperty(key)) {
+					let entryValue = object[key]
+					if (omitUndefined && entryValue === undefined)
+						continue
 						encode(key)
-						encode(object[key])
+						encode(entryValue)
 					size++
 				}
 			}
@@ -675,8 +699,12 @@ export class Encoder extends Decoder {
 			let length = 0
 			let parentRecordId
 			let keys
+			let omitUndefined = encoder.encodeUndefinedAsNil
 			if (this.keyMap) {
-				keys = Object.keys(object).map(k => this.encodeKey(k))
+				let objectKeys = Object.keys(object)
+				if (omitUndefined)
+					objectKeys = objectKeys.filter((key) => object[key] !== undefined)
+				keys = objectKeys.map(k => this.encodeKey(k))
 				length = keys.length
 				for (let i = 0; i < length; i++) {
 					let key = keys[i]
@@ -686,7 +714,23 @@ export class Encoder extends Decoder {
 						newTransitions++
 					}
 					transition = nextTransition
-				}				
+				}
+			} else if (omitUndefined) {
+				// omit properties with undefined values from the record's keys
+				keys = []
+				for (let key in object) if ((typeof object.hasOwnProperty !== 'function' || object.hasOwnProperty(key)) && object[key] !== undefined) {
+					keys.push(key)
+					nextTransition = transition[key]
+					if (!nextTransition) {
+						if (transition[RECORD_SYMBOL] & 0x100000) {// this indicates it is a brancheable/extendable terminal node, so we will use this record id and extend it
+							parentRecordId = transition[RECORD_SYMBOL] & 0xffff
+						}
+						nextTransition = transition[key] = Object.create(null)
+						newTransitions++
+					}
+					transition = nextTransition
+				}
+				length = keys.length
 			} else {
 				for (let key in object) if (typeof object.hasOwnProperty !== 'function' || object.hasOwnProperty(key)) {
 					nextTransition = transition[key]
@@ -750,7 +794,7 @@ export class Encoder extends Decoder {
 					encode(keys)
 					if (skipValues) return; // special exit for iterator
 					for (let key in object)
-						if (typeof object.hasOwnProperty !== 'function' || object.hasOwnProperty(key))
+						if ((typeof object.hasOwnProperty !== 'function' || object.hasOwnProperty(key)) && !(omitUndefined && object[key] === undefined))
 							encode(object[key])
 					return
 				}
@@ -762,7 +806,7 @@ export class Encoder extends Decoder {
 			}
 			if (skipValues) return; // special exit for iterator
 			for (let key in object)
-				if (typeof object.hasOwnProperty !== 'function' || object.hasOwnProperty(key))
+				if ((typeof object.hasOwnProperty !== 'function' || object.hasOwnProperty(key)) && !(omitUndefined && object[key] === undefined))
 					encode(object[key])
 		}
 		const makeRoom = (end) => {
@@ -799,12 +843,21 @@ export class Encoder extends Decoder {
 			let constructor = object.constructor;
 			if (constructor === Object) {
 				let useRecords = encoder.useRecords !== false;
+				let omitUndefined = encoder.encodeUndefinedAsNil;
 				if (useRecords)
 					writeObject(object, true); // write the record identifier
-				else
+				else if (omitUndefined) {
+					let count = 0;
+					for (let key in object)
+						if (object[key] !== undefined)
+							count++;
+					writeEntityLength(count, 0xa0);
+				} else
 					writeEntityLength(Object.keys(object).length, 0xa0);
 				for (let key in object) {
 					let value = object[key];
+					if (omitUndefined && value === undefined)
+						continue;
 					if (!useRecords) encode(key);
 					if (value && typeof value === 'object') {
 						if (iterateProperties[key])

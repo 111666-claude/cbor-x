@@ -790,6 +790,48 @@ suite('CBOR basic tests', function(){
 		assert.deepEqual(deserialized.a, 325283295382932843)
 		assert.equal(Object.hasOwn(deserialized, "f"), false);
 	})
+	test('encodeUndefinedAsNil', () => {
+		var data = {
+			name: 'test',
+			gone: undefined,
+			list: [1, undefined, { a: 1, b: undefined }, [undefined, 2]],
+			nested: { keep: 'yes', drop: undefined, deep: { x: undefined, y: 5 } },
+			after: 42,
+		}
+		var expected = {
+			name: 'test',
+			list: [1, null, { a: 1 }, [null, 2]],
+			nested: { keep: 'yes', deep: { y: 5 } },
+			after: 42,
+		}
+		for (let options of [{}, { useRecords: false }, { useRecords: false, variableMapSize: true }]) {
+			let encoder = new Encoder(Object.assign({}, options, { encodeUndefinedAsNil: true }))
+			let defaultEncoder = new Encoder(options)
+			let defaultBytes = defaultEncoder.encode(data)
+			let serialized
+			// repeated encoding must be stable
+			for (let i = 0; i < 5; i++) {
+				let next = encoder.encode(data)
+				if (serialized)
+					assert.deepEqual([...next], [...serialized])
+				serialized = next
+			}
+			assert.ok(serialized.length < defaultBytes.length)
+			var deserialized = encoder.decode(serialized)
+			assert.deepEqual(deserialized, expected)
+			assert.deepEqual(Object.keys(deserialized), ['name', 'list', 'nested', 'after'])
+			// default encoding is unaffected by other instances using the option
+			assert.deepEqual([...new Encoder(options).encode(data)], [...defaultBytes])
+			assert.equal(Object.hasOwn(defaultEncoder.decode(defaultBytes), 'gone'), true)
+			// structures with and without undefined properties can be mixed
+			assert.deepEqual(encoder.decode(encoder.encode({ p: 1, q: undefined })), { p: 1 })
+			assert.deepEqual(encoder.decode(encoder.encode({ p: 1, q: 2 })), { p: 1, q: 2 })
+			assert.deepEqual(encoder.decode(encoder.encode({ p: 1, q: undefined })), { p: 1 })
+			assert.deepEqual(encoder.decode(encoder.encode({ u: undefined })), {})
+			assert.deepEqual(encoder.decode(encoder.encode([undefined])), [null])
+			assert.equal(encoder.decode(encoder.encode(undefined)), null)
+		}
+	})
 	test('bad input', function() {
 		let badInput = Buffer.from('7b2273657269616c6e6f223a2265343a30222c226970223a223139322e3136382e312e3335222c226b6579223a226770735f736563726574227d', 'hex');
 		assert.throws(function(){ decode(badInput) }) // should throw, not crash

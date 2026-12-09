@@ -218,6 +218,7 @@ The following options properties can be provided to the Encoder or Decoder const
 * `tagUint8Array` - Indicates if tag 64 should be used for `Uint8Array`s. 
 * `int64AsNumber` - This will decode uint64 and int64 numbers as standard JS numbers rather than as bigint numbers.
 * `skipFunction`  - This skip functions in encode object.
+* `encodeUndefinedAsNil` - When encoding, object properties whose value is `undefined` are omitted entirely (the key is not written to the encoded data), and `undefined` values in other positions (array elements, map values, top-level values) are encoded as CBOR `null` (`0xf6`) instead of `undefined` (`0xf7`). This provides a compact representation for optional properties; on decoding, omitted properties are simply absent and array positions decode as `null`. By default (without this option) `undefined` values are encoded as CBOR `undefined` (`0xf7`) and object properties are preserved.
 
 ### 32-bit Float Options
 By default all non-integer numbers are serialized as 64-bit float (double). This is fast, and ensures maximum precision. However, often real-world data doesn't not need 64-bits of precision, and using 32-bit encoding can be much more space efficient. There are several options that provide more efficient encodings. Using the decimal rounding options for encoding and decoding provides lossless storage of common decimal representations like 7.99, in more efficient 32-bit format (rather than 64-bit). The `useFloat32` property has several possible options, available from the module as constants:
