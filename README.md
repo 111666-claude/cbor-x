@@ -329,6 +329,21 @@ addExtension({
 ## Unknown Tags
 If no extension is registered for a tag, the decoder will return an instance of the `Tag` class, where the value provided for the tag will be available in the `value` property of the `Tag` instance. The `Tag` class is an export of the package and decode module.
 
+## Simple Values
+CBOR major type 7 defines simple values (RFC 8949 section 3.3). The predefined values `false` (simple 20, `f4`), `true` (21, `f5`), `null` (22, `f6`) and `undefined` (23, `f7`) decode to their native JavaScript values as usual. Every other simple number — including `e0` (simple 0), `f0` (simple 16), `f820` (simple 32) and `f8ff` (simple 255) — decodes to a `SimpleValue` instance whose `value` property holds the simple number:
+
+```js
+const { decode, encode, SimpleValue } = require('cbor-x')
+
+decode(Buffer.from('f820', 'hex'))   // SimpleValue { value: 32 }
+decode(Buffer.from('f8ff', 'hex')).value // 255
+
+encode(new SimpleValue(32))          // <Buffer f8 20>
+encode(decode(Buffer.from('e0', 'hex'))) // <Buffer e0>
+```
+
+`SimpleValue` works as a standalone value and inside arrays, objects, `Map`s, record structures, `decodeMultiple` sequences and `DecoderStream`/`decodeIter` chunked input, and re-encodes to the same canonical bytes. Inside a CBOR packed document (tag 51), simple(0)–simple(15) continue to act as packed-value references and resolve through the packed table; only simple numbers outside that reference range are exposed as `SimpleValue`. A truncated `f8` header (the one-byte form introducing a simple number 24–255) is reported as an incomplete CBOR error so streams can wait for the remaining byte.
+
 ### CBOR Compliance
 The cbor-x package is designed to encode and decode to the CBOR extended generic data model, implementing extensions to support the extended model, and will generally attempt to use preferred serializations where feasible. When duplicate keys are encountered in maps, previous entries will be lost, and the final entry is preserved.
 

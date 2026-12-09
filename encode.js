@@ -1,4 +1,4 @@
-import { Decoder, mult10, Tag, typedArrays, addExtension as decodeAddExtension } from './decode.js'
+import { Decoder, mult10, Tag, SimpleValue, typedArrays, addExtension as decodeAddExtension } from './decode.js'
 let textEncoder
 try {
 	textEncoder = new TextEncoder()
@@ -454,6 +454,18 @@ export class Encoder extends Decoder {
 			} else if (type === 'object') {
 				if (!value)
 					target[position++] = 0xf6
+				else if (value instanceof SimpleValue) {
+					// generic CBOR simple value: the number is the simple value (RFC 8949 §3.3)
+					let simple = value.value
+					if (typeof simple !== 'number' || !Number.isInteger(simple) || simple < 0 || simple > 255)
+						throw new RangeError('SimpleValue value must be an integer between 0 and 255')
+					if (simple < 0x18)
+						target[position++] = 0xe0 | simple
+					else {
+						target[position++] = 0xf8
+						target[position++] = simple
+					}
+				}
 				else {
 					if (referenceMap) {
 						let referee = referenceMap.get(value)
@@ -1038,6 +1050,11 @@ function findRepetitiveStrings(value, packedValues) {
 			break
 		case 'object':
 			if (value) {
+				if (value instanceof SimpleValue) {
+					// a simple value is a leaf scalar marker; its `value` number is not a
+					// tree to scan for repetitive strings
+					break
+				}
 				if (value instanceof Array) {
 					for (let i = 0, l = value.length; i < l; i++) {
 						findRepetitiveStrings(value[i], packedValues)

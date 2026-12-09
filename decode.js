@@ -519,18 +519,14 @@ export function read() {
 				}
 				return new Tag(input, token)
 			}
-		case 7: // fixed value
+		case 7: // fixed value / simple value
 			switch (token) {
 				case 0x14: return false
 				case 0x15: return true
 				case 0x16: return null
 				case 0x17: return; // undefined
-				case 0x1f:
 				default:
-					let packedValue = (packedValues || getPackedValues())[token]
-					if (packedValue !== undefined)
-						return packedValue
-					throw new Error('Unknown token ' + token)
+					return readSimpleValue(token)
 			}
 		default: // negative int
 			if (isNaN(token)) throw endOfCBORError()
@@ -989,6 +985,15 @@ export class Tag {
 	}
 }
 
+// Generic CBOR simple value (RFC 8949 section 3.3), carrying its simple number
+// (0..255) so that the exact encoding can be reproduced on re-encoding. The
+// predefined values 20..23 are decoded as false/true/null/undefined instead.
+export class SimpleValue {
+	constructor(value) {
+		this.value = value
+	}
+}
+
 currentExtensions[0] = (dateString) => {
 	// string date extension
 	return new Date(dateString)
@@ -1184,6 +1189,26 @@ function getPackedValues() {
 			throw new Error('No packed values available')
 	}
 	return packedValues
+}
+// Resolve a generic major-type-7 simple number. In the CBOR packed format
+// (draft-ietf-cbor-packed), simple(0)..simple(15) are shared-item references and
+// keep resolving through the active packed table (or a shared table loaded on
+// demand). All other simple numbers are exposed as SimpleValue instances, which
+// preserve the number and encode back to the identical bytes.
+function readSimpleValue(token) {
+	if (token < 16) {
+		let table = packedValues
+		if (!table && currentDecoder.getShared) {
+			loadShared()
+			table = packedValues
+		}
+		if (table) {
+			let packedValue = table[token]
+			if (packedValue !== undefined)
+				return packedValue
+		}
+	}
+	return new SimpleValue(token)
 }
 const SHARED_DATA_TAG_ID = 0x53687264 // ascii 'Shrd'
 currentExtensionRanges.push((tag, input) => {
